@@ -1,0 +1,63 @@
+name: Release
+
+# Publishes to npm with provenance when a version tag (v1.2.3) is pushed. See RELEASING.md.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The "npm-publish" environment must be protected (required reviewer, deployments only from
+    # v* tags) before the first tag is pushed; see RELEASING.md. GitHub creates a missing
+    # environment on first use, without any protection.
+    environment: npm-publish
+    permissions:
+      contents: read
+      # Needed only here: npm provenance signs the package with the workflow's OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache here on purpose: a cache restored from other workflow runs could feed
+      # tampered packages into the job that holds the publish credentials.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: Check that the tag matches package.json
+        shell: bash
+        # GITHUB_REF_NAME is read from the environment, never interpolated into the script.
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $expected" >&2
+            exit 1
+          fi
+      # The quality gate runs in its own steps, without any npm credential in the environment,
+      # so no devDependency script can read a publish token.
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run build
+      - run: npm run test:coverage
+      - run: npm run test:e2e
+      # --ignore-scripts: the gate already ran above; prepublishOnly must not run third-party
+      # code again while the credential is present.
+      # Preferred: npm Trusted Publishing (OIDC via id-token: write), with no NPM_TOKEN secret
+      # at all. Fallback: an NPM_TOKEN secret scoped to the npm-publish environment.
+      - name: Publish
+        run: npm publish --provenance --access public --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

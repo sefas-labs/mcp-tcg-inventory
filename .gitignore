@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.db*
+*.sqlite*
+.claude/settings.local.json
+.team/
+.DS_Store
+*.log
+*.tsbuildinfo
+*.tgz

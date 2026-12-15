@@ -1,0 +1,2 @@
+# Keep LF everywhere so Prettier checks and the dist shebang behave the same on Windows.
+* text=auto eol=lf
